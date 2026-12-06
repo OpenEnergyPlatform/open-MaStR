@@ -15,6 +15,8 @@ and the versioning aims to respect [Semantic Versioning](http://semver.org/spec/
   [#856](https://github.com/OpenEnergyPlatform/open-MaStR/pull/856)
 - Add resolution to NaT timestamps in tests
   [#855](https://github.com/OpenEnergyPlatform/open-MaStR/pull/855)
+- Read the XSD string columns of the bulk download as strings, so digit-only values keep leading zeros and no longer get a `.0`
+  [#863](https://github.com/OpenEnergyPlatform/open-MaStR/pull/863)
 
 ### Removed
 

@@ -25,10 +25,10 @@ from open_mastr.xml_download.utils_write_to_database import (
     add_missing_columns_to_table,
     add_table_to_non_sqlite_database,
     add_table_to_sqlite_database,
-    add_zero_as_first_character_for_too_short_string,
     cast_date_columns_to_string,
     correct_ordering_of_filelist,
     extract_xml_table_name,
+    get_string_column_dtypes,
     interleave_files,
     is_date_column,
     process_table_before_insertion,
@@ -148,27 +148,35 @@ def test_read_xml_file(mockup_xml_zip_in_output_dir: Path) -> None:
     assert df.shape[0] > 0
 
 
-def test_add_zero_as_first_character_for_too_short_string() -> None:
-    # Prepare
-    df_raw = pd.DataFrame(
-        {"ID": [0, 1, 2], "Gemeindeschluessel": [9162000, np.nan, 19123456]}
+def test_read_xml_file_reads_string_columns_as_strings(
+    mockup_xml_zip_in_output_dir: Path,
+) -> None:
+    db_table = Table(
+        "einheitenwind",
+        MetaData(),
+        Column(
+            "EinheitMastrNummer", String, info={"original_name": "EinheitMastrNummer"}
+        ),
+        Column(
+            "Gemeindeschluessel", String, info={"original_name": "Gemeindeschluessel"}
+        ),
+        Column("Postleitzahl", String, info={"original_name": "Postleitzahl"}),
     )
-    df_correct = pd.DataFrame(
-        {"ID": [0, 1, 2], "Gemeindeschluessel": ["09162000", np.nan, "19123456"]}
-    )
+    with ZipFile(mockup_xml_zip_in_output_dir, "r") as f:
+        df = read_xml_file(
+            f, "EinheitenWind.xml", dtype=get_string_column_dtypes(db_table)
+        )
 
-    # Act
-    df_edited = add_zero_as_first_character_for_too_short_string(df_raw)
-    # Assert
-    pd.testing.assert_frame_equal(df_edited, df_correct)
+    assert df["Gemeindeschluessel"].dropna().str.startswith("0").any()
+    assert df["Postleitzahl"].dropna().str.startswith("0").any()
 
 
 def test_process_table_before_insertion(mockup_xml_zip_in_output_dir: Path) -> None:
     bulk_download_date = datetime.now().date().strftime("%Y%m%d")
     initial_df = pd.DataFrame(
         {
-            "Gemeindeschluessel": [9162000, 19123456],
-            "Postleitzahl": [1234, 54321],
+            "Gemeindeschluessel": ["09162000", "19123456"],
+            "Postleitzahl": ["01234", "54321"],
             "NameKraftwerk": ["test1", "test2"],
             "NetzbetreiberpruefungStatus": [2954, 2955],
         }
