@@ -11,7 +11,7 @@ import lxml
 import numpy as np
 import pandas as pd
 import sqlalchemy
-from sqlalchemy import Column, Engine, Table, create_engine, delete, select
+from sqlalchemy import Column, Engine, String, Table, create_engine, delete, select
 from sqlalchemy.sql import text
 from sqlalchemy.sql.sqltypes import Date, DateTime
 
@@ -149,7 +149,7 @@ def process_xml_file(
         engine = create_efficient_engine(connection_url)
         with ZipFile(zipped_xml_file_path, "r") as f:
             log.info(f"Processing file '{file_name}'...")
-            df = read_xml_file(f, file_name)
+            df = read_xml_file(f, file_name, dtype=get_string_column_dtypes(db_table))
             df = process_table_before_insertion(
                 df=df,
                 db_table=db_table,
@@ -373,13 +373,31 @@ def correct_ordering_of_filelist(files_list: list) -> list:
     return files_list
 
 
-def read_xml_file(f: ZipFile, file_name: str) -> pd.DataFrame:
+def get_string_column_dtypes(db_table: Table) -> dict[str, type]:
+    """Map the XML names of the string columns of db_table to str.
+
+    Without this, pd.read_xml reads digit-only strings such as postcodes or
+    district keys as numbers and drops their leading zeros. Catalog columns
+    hold IDs and keep the inferred type.
+    """
+    return {
+        column.info["original_name"]: str
+        for column in db_table.columns
+        if type(column.type) is String and "original_name" in column.info
+    }
+
+
+def read_xml_file(
+    f: ZipFile, file_name: str, dtype: Mapping[str, Any] | None = None
+) -> pd.DataFrame:
     """Read the xml file from the zip file and return it as a DataFrame."""
     with f.open(file_name) as xml_file:
         try:
-            return pd.read_xml(xml_file, encoding="UTF-16", parser="etree")
+            return pd.read_xml(xml_file, encoding="UTF-16", parser="etree", dtype=dtype)
         except lxml.etree.XMLSyntaxError as error:
-            return handle_xml_syntax_error(xml_file.read().decode("utf-16"), error)
+            return handle_xml_syntax_error(
+                xml_file.read().decode("utf-16"), error, dtype=dtype
+            )
 
 
 def add_table_to_non_sqlite_database(
@@ -419,39 +437,6 @@ def add_table_to_non_sqlite_database(
             # FIXME: This error can also indicate other problems than non-unique.
             # We should differentiate more and show it to the user for cases we cannot solve.
             df = write_single_entries_until_not_unique_comes_up(df, db_table, engine)
-
-
-def add_zero_as_first_character_for_too_short_string(df: pd.DataFrame) -> pd.DataFrame:
-    """Convert columns back to strings and add a 0 as first character.
-
-    Some columns are read as integer even though they are actually strings starting
-    with a 0.
-    """
-    dict_of_columns_and_string_length = {
-        "Gemeindeschluessel": 8,
-        "Postleitzahl": 5,
-    }
-    for column_name, string_length in dict_of_columns_and_string_length.items():
-        if column_name not in df.columns:
-            continue
-        try:
-            df[column_name] = df[column_name].astype("Int64").astype(str)
-        except (ValueError, TypeError):
-            # some Plz are in the format DK-9999 for danish Postleitzahl
-            # or A-9999 for austrian PLz
-            # They cannot be converted to integer
-            df[column_name] = df[column_name].astype(str)
-            continue
-        df[column_name] = df[column_name].where(
-            cond=-df[column_name].isin(["None", "<NA>"]), other=None
-        )
-
-        string_adding_series = pd.Series(["0"] * len(df))
-        string_adding_series = string_adding_series.where(
-            cond=df[column_name].str.len() == string_length - 1, other=""
-        )
-        df[column_name] = string_adding_series + df[column_name]
-    return df
 
 
 def write_single_entries_until_not_unique_comes_up(
@@ -539,7 +524,11 @@ def delete_wrong_xml_entry(
     return df.replace(delete_entry, np.nan)
 
 
-def handle_xml_syntax_error(data: str, err: lxml.etree.XMLSyntaxError) -> pd.DataFrame:
+def handle_xml_syntax_error(
+    data: str,
+    err: lxml.etree.XMLSyntaxError,
+    dtype: Mapping[str, Any] | None = None,
+) -> pd.DataFrame:
     """Delete entries that cause an xml syntax error and produce a DataFrame.
 
     Parameters
@@ -575,7 +564,7 @@ def handle_xml_syntax_error(data: str, err: lxml.etree.XMLSyntaxError) -> pd.Dat
         )
         try:
             log.warning("One invalid xml expression was deleted.")
-            df = pd.read_xml(StringIO("\n".join(lines)))
+            df = pd.read_xml(StringIO("\n".join(lines)), dtype=dtype)
             return df
         except lxml.etree.XMLSyntaxError as e:
             err = e
@@ -593,8 +582,6 @@ def process_table_before_insertion(
     bulk_download_date: str,
     bulk_cleansing: bool,
 ) -> pd.DataFrame:
-    df = add_zero_as_first_character_for_too_short_string(df)
-
     # Add Column that refers to the source of the data
     df["DatenQuelle"] = "bulk"
     df["DatumDownload"] = bulk_download_date
