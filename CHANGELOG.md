@@ -19,6 +19,8 @@ and the versioning aims to respect [Semantic Versioning](http://semver.org/spec/
   [#863](https://github.com/OpenEnergyPlatform/open-MaStR/pull/863)
 
 ### Removed
+- Remove hardcoded metadata files, their creation scripts, and the `generate_data_docs` helper
+  [#591](https://github.com/OpenEnergyPlatform/open-MaStR/pull/864)
 
 
 ## [v1.1.1] - 2026-11-06
