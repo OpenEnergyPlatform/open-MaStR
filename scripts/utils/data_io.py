@@ -6,7 +6,6 @@ import pathlib
 import pandas as pd
 import pynodo
 
-from open_mastr.soap_api.metadata.create import create_datapackage_meta_json
 from open_mastr.utils.config import (
     get_data_version_dir,
     get_filenames,
@@ -119,13 +118,13 @@ def save_cleaned_data(data):
         newest_date = dat["DatumLetzteAktualisierung"].max()
 
     # Save metadata along with data
-    metadata_file = os.path.join(data_dir, filenames["metadata"])
-    metadata = create_datapackage_meta_json(
-        newest_date, data.keys(), data=["raw", "cleaned"], json_serialize=False
-    )
+    # metadata_file = os.path.join(data_dir, filenames["metadata"])
+    # metadata = create_datapackage_meta_json(
+    #     newest_date, data.keys(), data=["raw", "cleaned"], json_serialize=False
+    # )
 
-    with open(metadata_file, "w", encoding="utf-8") as f:
-        json.dump(metadata, f, ensure_ascii=False, indent=4)
+    # with open(metadata_file, "w", encoding="utf-8") as f:
+    #     json.dump(metadata, f, ensure_ascii=False, indent=4)
 
 
 def zenodo_upload(
