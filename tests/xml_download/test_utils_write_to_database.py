@@ -18,9 +18,12 @@ from sqlalchemy import (
     String,
     Table,
     create_engine,
+    make_url,
 )
+from sqlalchemy.engine import URL
 
 from open_mastr.utils.sqlalchemy_tables import CatalogString
+from open_mastr.xml_download import utils_write_to_database
 from open_mastr.xml_download.utils_write_to_database import (
     add_missing_columns_to_table,
     add_table_to_non_sqlite_database,
@@ -33,6 +36,7 @@ from open_mastr.xml_download.utils_write_to_database import (
     is_date_column,
     process_table_before_insertion,
     read_xml_file,
+    write_mastr_xml_to_database,
 )
 
 
@@ -351,3 +355,46 @@ def test_interleave_files():
         ("Solar_2.xml", tbl_solar, db_url, None),
         ("Wind_2.xml", tbl_wind, db_url, None),
     ]
+
+
+@pytest.mark.parametrize(
+    "password",
+    [None, "open-mastr-pw", "pa@ss", "pa/ss", "pa:ss", "pa%41ss", r"pa\1ss", r"pa\dss"],
+)
+def test_write_mastr_xml_to_database_keeps_password(
+    password: str | None,
+    mockup_xml_zip_in_output_dir: Path,
+    engine_testdb: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine created per file must use the credentials of the given engine."""
+    url = URL.create(
+        "postgresql+psycopg2", "open-mastr", password, "localhost", 5432, "mastr"
+    )
+    used_urls = []
+
+    def create_testdb_engine(connection_url: str) -> Engine:
+        used_urls.append(make_url(connection_url))
+        return engine_testdb
+
+    monkeypatch.delenv("NUMBER_OF_PROCESSES", raising=False)
+    monkeypatch.delenv("USE_RECOMMENDED_NUMBER_OF_PROCESSES", raising=False)
+    monkeypatch.setattr(
+        utils_write_to_database, "create_efficient_engine", create_testdb_engine
+    )
+    monkeypatch.setattr(
+        utils_write_to_database, "delete_all_existing_rows", lambda **_: None
+    )
+    db_table = Table("einheitenwind", MetaData(), Column("EinheitMastrNummer", String))
+
+    write_mastr_xml_to_database(
+        engine=create_engine(url),
+        zipped_xml_file_path=str(mockup_xml_zip_in_output_dir),
+        data=["wind"],
+        bulk_cleansing=False,
+        bulk_download_date="20260101",
+        mastr_table_to_db_table={"EinheitenWind": db_table},
+        alter_database_tables=False,
+    )
+
+    assert used_urls == [url]

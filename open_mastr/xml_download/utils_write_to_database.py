@@ -1,5 +1,4 @@
 import os
-import re
 from collections.abc import Collection, Mapping
 from concurrent.futures import ProcessPoolExecutor, wait
 from io import StringIO
@@ -67,8 +66,8 @@ def write_mastr_xml_to_database(
                 (
                     file_name,
                     db_table,
-                    str(engine.url),
-                    engine.url.password,
+                    # str(engine.url) would mask the password.
+                    engine.url.render_as_string(hide_password=False),
                     zipped_xml_file_path,
                     bulk_download_date,
                     bulk_cleansing,
@@ -128,7 +127,6 @@ def process_xml_file(
     file_name: str,
     db_table: Table,
     connection_url: str,
-    password: str,
     zipped_xml_file_path: str,
     bulk_download_date: str,
     bulk_cleansing: bool,
@@ -136,16 +134,8 @@ def process_xml_file(
 ) -> None:
     """Process a single xml file and write it to the database."""
     try:
-        # If set, the connection url obfuscates the password. We must replace the
-        # masked password with the actual password.
-        if password:
-            connection_url = re.sub(
-                r"://([^:]+):\*+@", r"://\1:" + password + "@", connection_url
-            )
-
         # Each process will create its own engine to ensure isolation and efficient
-        # resource management. The connection url obfuscates the password. We must
-        # replace the masked password with the actual password.
+        # resource management.
         engine = create_efficient_engine(connection_url)
         with ZipFile(zipped_xml_file_path, "r") as f:
             log.info(f"Processing file '{file_name}'...")
