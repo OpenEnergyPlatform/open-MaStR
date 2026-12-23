@@ -17,6 +17,8 @@ and the versioning aims to respect [Semantic Versioning](http://semver.org/spec/
   [#855](https://github.com/OpenEnergyPlatform/open-MaStR/pull/855)
 - Read the XSD string columns of the bulk download as strings, so digit-only values keep leading zeros and no longer get a `.0`
   [#863](https://github.com/OpenEnergyPlatform/open-MaStR/pull/863)
+- Fix the bulk import for database passwords with special characters such as `@`
+  [#866](https://github.com/OpenEnergyPlatform/open-MaStR/pull/866)
 
 ### Removed
 
