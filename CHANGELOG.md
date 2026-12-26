@@ -17,6 +17,7 @@ and the versioning aims to respect [Semantic Versioning](http://semver.org/spec/
   [#855](https://github.com/OpenEnergyPlatform/open-MaStR/pull/855)
 - Read the XSD string columns of the bulk download as strings, so digit-only values keep leading zeros and no longer get a `.0`
   [#863](https://github.com/OpenEnergyPlatform/open-MaStR/pull/863)
+- Stop zero-padding date years on import, so a year with fewer than four digits is stored as given [#802](https://github.com/OpenEnergyPlatform/open-MaStR/issues/802)
 
 ### Removed
 
