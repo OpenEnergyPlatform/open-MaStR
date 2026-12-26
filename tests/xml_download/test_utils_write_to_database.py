@@ -58,26 +58,26 @@ def test_cast_date_columns_to_string():
     )
     initial_df = pd.DataFrame(
         {
-            "EegMastrNummer": ["1", "2", "3"],
+            "EegMastrNummer": ["1", "2", "3", "4"],
             "Registrierungsdatum": [
                 datetime(2024, 3, 11).date(),
-                datetime(1999, 2, 1).date(),
+                datetime(1999, 2, 1).date(), "205-12-06",
                 np.datetime64("nat", "D"),
             ],
             "DatumLetzteAktualisierung": [
                 datetime(2022, 3, 22),
-                datetime(2020, 1, 2, 10, 12, 46),
+                datetime(2020, 1, 2, 10, 12, 46), np.datetime64("nat", "s"),
                 np.datetime64("nat", "s"),
             ],
         }
     )
     expected_df = pd.DataFrame(
         {
-            "EegMastrNummer": ["1", "2", "3"],
-            "Registrierungsdatum": ["2024-03-11", "1999-02-01", np.nan],
+            "EegMastrNummer": ["1", "2", "3", "4"],
+            "Registrierungsdatum": ["2024-03-11", "1999-02-01", "205-12-06", np.nan],
             "DatumLetzteAktualisierung": [
                 "2022-03-22 00:00:00.000000",
-                "2020-01-02 10:12:46.000000",
+                "2020-01-02 10:12:46.000000", np.nan,
                 np.nan,
             ],
         }
