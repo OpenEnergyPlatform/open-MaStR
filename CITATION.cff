@@ -52,6 +52,10 @@ authors:
     given-names: "Till"
     alias: "TillKrebber"
     affiliation: "Reiner Lemoine Institut"
+  - family-names: "Chen"
+    given-names: "Junhao"
+    alias: "@yisuanwang"
+    affiliation: "SIGS, Tsinghua University"
 identifiers:
   - type: swh
     value: 'swh:1:dir:28252b3ca57b56d22be851bad576b6748af2e171'

@@ -17,6 +17,8 @@ and the versioning aims to respect [Semantic Versioning](http://semver.org/spec/
   [#855](https://github.com/OpenEnergyPlatform/open-MaStR/pull/855)
 - Read the XSD string columns of the bulk download as strings, so digit-only values keep leading zeros and no longer get a `.0`
   [#863](https://github.com/OpenEnergyPlatform/open-MaStR/pull/863)
+- Replace hand-crafted SQL statements in SQLite bulk inserts, dynamic `ALTER TABLE` column additions, and view creation/drops with SQLAlchemy Core and dialect-quoted DDL elements to prevent SQL injection
+  [#678](https://github.com/OpenEnergyPlatform/open-MaStR/issues/678)
 
 ### Removed
 
