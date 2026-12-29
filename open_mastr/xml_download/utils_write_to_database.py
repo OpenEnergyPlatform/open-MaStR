@@ -11,8 +11,19 @@ import lxml
 import numpy as np
 import pandas as pd
 import sqlalchemy
-from sqlalchemy import Column, Engine, String, Table, create_engine, delete, select
-from sqlalchemy.sql import text
+from sqlalchemy import (
+    Column,
+    Engine,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    delete,
+    select,
+)
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.ddl import DDLElement
 from sqlalchemy.sql.sqltypes import Date, DateTime
 
 from open_mastr.utils.config import setup_logger
@@ -479,6 +490,21 @@ def write_single_entries_until_not_unique_comes_up(
     return df
 
 
+class _AddColumn(DDLElement):
+    """DDL element to add a nullable VARCHAR column with dialect-safe quoting."""
+
+    def __init__(self, table: Table, column_name: str) -> None:
+        self.table = table
+        self.column_name = column_name
+
+
+@compiles(_AddColumn)
+def _compile_add_column(element: _AddColumn, compiler: Any, **kw: Any) -> str:
+    table_name = compiler.preparer.format_table(element.table)
+    column_name = compiler.preparer.quote_identifier(element.column_name)
+    return f"ALTER TABLE {table_name} ADD COLUMN {column_name} VARCHAR NULL"
+
+
 def add_missing_columns_to_table(
     engine: sqlalchemy.engine.Engine,
     db_table: Table,
@@ -501,11 +527,11 @@ def add_missing_columns_to_table(
     """
     table_name = db_table.name
     for column_name in missing_columns:
-        alter_query = f'ALTER TABLE "{table_name}" ADD "{column_name}" VARCHAR NULL;'
+        alter_ddl = _AddColumn(db_table, column_name)
         try:
             with engine.connect().execution_options(autocommit=True) as con:
                 with con.begin():
-                    con.execute(text(alter_query).execution_options(autocommit=True))
+                    con.execute(alter_ddl.execution_options(autocommit=True))
         except sqlalchemy.exc.OperationalError as err:
             # If the column already exists, we can ignore the error.
             if "duplicate column name" not in str(err):
@@ -631,33 +657,50 @@ def add_table_to_sqlite_database(
     db_table: Table,
     engine: sqlalchemy.engine.Engine,
 ) -> None:
-    column_list = df.columns.tolist()
+    if df.empty:
+        return
 
-    # Convert NaNs to None.
-    df = df.where(pd.notnull(df), None)
+    column_list = df.columns.tolist()
 
     # Convert date columns to strings. Dates are not supported directly by SQLite.
     df = cast_date_columns_to_string(db_table, df)
 
-    # Create SQL statement for bulk insert. ON CONFLICT DO NOTHING prevents duplicates.
-    insert_stmt = (
-        f"INSERT INTO {db_table.name} ({','.join(column_list)})"
-        f" VALUES ({','.join(['?' for _ in column_list])})"
-        " ON CONFLICT DO NOTHING"
+    # Convert NaNs/NAs to None and numpy scalars to native Python objects.
+    df = df.astype(object).where(pd.notnull(df), None)
+
+    # Build a dialect-quoted SQLAlchemy INSERT ... ON CONFLICT DO NOTHING statement.
+    column_keys = [f"c_{idx}" for idx in range(len(column_list))]
+    insert_table = Table(
+        db_table.name,
+        MetaData(),
+        *(
+            Column(column_name, key=key)
+            for column_name, key in zip(column_list, column_keys)
+        ),
+        schema=db_table.schema,
     )
+    insert_stmt = sqlite_insert(insert_table).on_conflict_do_nothing()
 
     for _ in range(10000):
         try:
+            if df.empty:
+                break
+            rows = [
+                dict(zip(column_keys, row))
+                for row in df.itertuples(index=False, name=None)
+            ]
             with engine.begin() as con:
-                con.connection.executemany(insert_stmt, df.to_numpy())
+                con.execute(insert_stmt, rows)
                 break
         except sqlalchemy.exc.DataError as err:
-            delete_wrong_xml_entry(err, df)
+            df = delete_wrong_xml_entry(err, df)
+            df = df.astype(object).where(pd.notnull(df), None)
         except sqlalchemy.exc.IntegrityError:
             # error resulting from Unique constraint failed
             # FIXME: This error can also indicate other problems than non-unique.
             # We should differentiate more and show it to the user for cases we cannot solve.
             df = write_single_entries_until_not_unique_comes_up(df, db_table, engine)
+            df = df.astype(object).where(pd.notnull(df), None)
         except Exception:
             # If any unexpected error occurs, we'll switch back to the non-SQLite method.
             add_table_to_non_sqlite_database(df, db_table, engine)

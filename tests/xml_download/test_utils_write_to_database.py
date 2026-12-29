@@ -18,9 +18,11 @@ from sqlalchemy import (
     String,
     Table,
     create_engine,
+    inspect,
 )
 
 from open_mastr.utils.sqlalchemy_tables import CatalogString
+from open_mastr.utils.sqlalchemy_views import _create_view
 from open_mastr.xml_download.utils_write_to_database import (
     add_missing_columns_to_table,
     add_table_to_non_sqlite_database,
@@ -351,3 +353,128 @@ def test_interleave_files():
         ("Solar_2.xml", tbl_solar, db_url, None),
         ("Wind_2.xml", tbl_wind, db_url, None),
     ]
+
+
+def test_add_missing_columns_to_table_quotes_adversarial_column_names(
+    engine_testdb: Engine,
+) -> None:
+    meta = MetaData()
+    table = Table(
+        "einheitensolar",
+        meta,
+        Column("EinheitMastrNummer", String, primary_key=True),
+    )
+    victim = Table("victim", meta, Column("secret", String))
+    meta.create_all(engine_testdb)
+
+    with engine_testdb.begin() as con:
+        con.execute(victim.insert().values(secret="intact"))
+
+    adversarial_columns = [
+        'evil" VARCHAR NULL; DROP TABLE victim; --',
+        "col:with:colon",
+        "col%percent",
+        "select",
+    ]
+    add_missing_columns_to_table(engine_testdb, table, adversarial_columns)
+    # Adding the same columns a second time should remain idempotent.
+    add_missing_columns_to_table(engine_testdb, table, adversarial_columns)
+
+    inspector = inspect(engine_testdb)
+    col_names = {col["name"] for col in inspector.get_columns(table.name)}
+    assert set(adversarial_columns).issubset(col_names)
+    assert "victim" in inspector.get_table_names()
+    with engine_testdb.connect() as con:
+        assert con.execute(victim.select()).fetchall() == [("intact",)]
+
+
+def test_add_table_to_sqlite_database_prevents_sql_injection_in_column_names(
+    engine_testdb: Engine,
+) -> None:
+    meta = MetaData()
+    table = Table(
+        "einheitensolar",
+        meta,
+        Column("EinheitMastrNummer", String, primary_key=True),
+    )
+    victim = Table("victim", meta, Column("secret", String))
+    meta.create_all(engine_testdb)
+
+    with engine_testdb.begin() as con:
+        con.execute(victim.insert().values(secret="intact"))
+
+    adversarial_columns = [
+        'evil") VALUES (1); DROP TABLE victim; --',
+        "col:with:colon",
+        "col%percent",
+        "select",
+    ]
+    add_missing_columns_to_table(engine_testdb, table, adversarial_columns)
+
+    df = pd.DataFrame(
+        {
+            "EinheitMastrNummer": ["id1", "id2", "id1"],
+            adversarial_columns[0]: ["val1", "val2", "dup"],
+            adversarial_columns[1]: ["c1", None, "dup"],
+            adversarial_columns[2]: ["p1", "p2", "dup"],
+            adversarial_columns[3]: ["s1", "s2", "dup"],
+        }
+    )
+    add_table_to_sqlite_database(df, table, engine_testdb)
+
+    inspector = inspect(engine_testdb)
+    assert "victim" in inspector.get_table_names()
+    with engine_testdb.connect() as con:
+        assert con.execute(victim.select()).fetchall() == [("intact",)]
+        actual_df = pd.read_sql_table(table.name, con=con)
+
+    assert len(actual_df) == 2
+    assert actual_df["EinheitMastrNummer"].tolist() == ["id1", "id2"]
+    assert actual_df[adversarial_columns[0]].tolist() == ["val1", "val2"]
+    assert actual_df[adversarial_columns[1]].iloc[0] == "c1"
+    assert pd.isna(actual_df[adversarial_columns[1]].iloc[1])
+    assert actual_df[adversarial_columns[2]].tolist() == ["p1", "p2"]
+    assert actual_df[adversarial_columns[3]].tolist() == ["s1", "s2"]
+
+
+def test_add_table_to_sqlite_database_empty_dataframe(engine_testdb: Engine) -> None:
+    meta = MetaData()
+    table = Table(
+        "einheitensolar",
+        meta,
+        Column("EinheitMastrNummer", String, primary_key=True),
+    )
+    meta.create_all(engine_testdb)
+
+    empty_df = pd.DataFrame({"EinheitMastrNummer": pd.Series([], dtype="object")})
+    add_table_to_sqlite_database(empty_df, table, engine_testdb)
+
+    with engine_testdb.connect() as con:
+        actual_df = pd.read_sql_table(table.name, con=con)
+    assert actual_df.empty
+
+
+def test_create_view_quotes_adversarial_view_name(engine_testdb: Engine) -> None:
+    meta = MetaData()
+    table = Table(
+        "einheitensolar",
+        meta,
+        Column("EinheitMastrNummer", String, primary_key=True),
+    )
+    victim = Table("victim", meta, Column("secret", String))
+    meta.create_all(engine_testdb)
+
+    with engine_testdb.begin() as con:
+        con.execute(table.insert().values(EinheitMastrNummer="id1"))
+        con.execute(victim.insert().values(secret="intact"))
+
+    view_name = 'evil_view"; DROP TABLE victim; --'
+    _create_view(engine_testdb, table, view_name)
+    # Recreating exercises _DropView quoting as well.
+    _create_view(engine_testdb, table, view_name)
+
+    inspector = inspect(engine_testdb)
+    assert view_name in inspector.get_view_names()
+    assert "victim" in inspector.get_table_names()
+    with engine_testdb.connect() as con:
+        assert con.execute(victim.select()).fetchall() == [("intact",)]

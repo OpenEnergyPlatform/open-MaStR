@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Mapping
 
-from sqlalchemy import Engine, Table, inspect, select, text
+from sqlalchemy import Engine, Table, inspect, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.ddl import DDLElement
 
@@ -19,7 +19,30 @@ def _compile_create_view(element, compiler, **kw):
     selectable_sql = compiler.sql_compiler.process(
         element.selectable, literal_binds=True
     )
-    return f"CREATE VIEW {element.name} AS {selectable_sql}"
+    view_name = compiler.preparer.quote_identifier(element.name)
+    return f"CREATE VIEW {view_name} AS {selectable_sql}"
+
+
+class _DropView(DDLElement):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+@compiles(_DropView)
+def _compile_drop_view(element, compiler, **kw):
+    view_name = compiler.preparer.quote_identifier(element.name)
+    return f"DROP VIEW {view_name}"
+
+
+class _DropTable(DDLElement):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+@compiles(_DropTable)
+def _compile_drop_table(element, compiler, **kw):
+    table_name = compiler.preparer.quote_identifier(element.name)
+    return f"DROP TABLE {table_name}"
 
 
 OLD_MASTR_TABLE_TO_OLD_DB_TABLE_NAME = {
@@ -71,9 +94,9 @@ def _create_view(
 
     with engine.begin() as conn:
         if view_name in views:
-            conn.execute(text(f'DROP VIEW "{view_name}"'))
+            conn.execute(_DropView(view_name))
         elif view_name in tables:
-            conn.execute(text(f'DROP TABLE "{view_name}"'))
+            conn.execute(_DropTable(view_name))
         conn.execute(CreateView(view_name, select(db_table)))
 
 
